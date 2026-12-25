@@ -1,6 +1,6 @@
 [[source]]
 name = "sc8180x"
 kind = "soc"
-git = "https://github.com/REQUIRED_OWNER/UniXNU-sc8180x-common"
+git = "https://github.com/wulei2064/UniXNU-sc8180x-common"
 # Replace with the reviewed 40-character commit of the SoC repository.
-commit = "REQUIRED_SOC_COMMIT"
+commit = "4203bf4ea85ad1f68ff9df18ca11717f0b43f2ff"
