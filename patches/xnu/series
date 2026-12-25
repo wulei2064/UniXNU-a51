@@ -1,0 +1,27 @@
+# Xiaomi Book 12.4 (a51 / SC8180X) device XNU patch series.
+#
+# Applied after arch:patches/xnu/series, soc:patches/xnu/series and
+# os:patches/xnu/series. 0003 touches pexpert/arm/pe_kprintf.c and therefore
+# MUST come after the OS-layer zzz-boot-progress.patch, whose hunk inserts the
+# boot_progress_active() line 0003 keeps as context.
+#
+# All three were generated against apple-oss-distributions/xnu tag
+# xnu-10063.141.1, the revision the ipados-17.7.11-21H461 profile pins.
+#
+# 0001 EL1 physical timer: the stock Qualcomm UEFI hands the HLOS to XNU at EL1
+#   with CNTHCTL_EL2.EL1PCEN clear, so XNU's precautionary write to
+#   CNTP_CTL_EL0 raises EC 0x00 inside fiq_context_init(), before any console
+#   exists. The write is now skipped unless `a51-phys-timer=1` is on the kernel
+#   command line. NOT MEASURED ON HARDWARE YET: the same QHEE behaviour was
+#   measured on SM8350 (UniXNU-zte-a31pro); SC8180X is assumed to match.
+# 0002 panic reset: a panic otherwise spins forever, because this port has no
+#   PMGR for AppleARMWatchdogTimer or PEHaltRestart. PSCI SYSTEM_RESET through
+#   SMC brings the machine back. `panic-psci-delay=<seconds>` (default 10) keeps
+#   the panic log readable on the panel; `panic-psci-reset=0` restores the spin.
+# 0003 panel console: XNU's own video console never enables itself when the
+#   booter already requested graphics mode, and this board has no serial
+#   console, so kprintf is mirrored onto the GOP framebuffer DarwinBoot puts in
+#   boot_args.Video. `a51-fb-console=0` turns the mirror off.
+0001-sc8180x-el1pcen-physical-timer.patch
+0002-sc8180x-panic-psci-reset.patch
+0003-sc8180x-framebuffer-console.patch

@@ -13,13 +13,17 @@ kit = "a51"
 example = false
 
 [components]
-# The arm64 architecture default set, plus DarwinBoot (stock UEFI loader) and
-# GopFramebuffer (panel console through the UEFI GOP framebuffer).
+# The arm64 architecture default set plus DarwinBoot (the stock UEFI loader).
+#
+# GopFramebuffer is deliberately NOT selected yet. It is an IOKit display driver
+# (NativeMobileDisplay / NativeLegacyDisplay), not the early console, and this
+# board has no archive recipe for it. The kernel-side panel console that
+# bring-up needs comes from patches/xnu/0003-sc8180x-framebuffer-console.patch.
+# Revisit at G4.
 include = [
   "ArmDTPlatform",
   "ArmCpu",
   "SoftwareAES",
-  "GopFramebuffer",
   "XnuPrelink",
   "DarwinBoot",
 ]
@@ -53,15 +57,17 @@ size_mib = 200
 # kernel comes from the payload volume. No Mu-Silicium firmware, no fastboot.
 loader = "payload"
 title = "UniXNU iPadOS 17.7.11 (Xiaomi Book 12.4)"
+# There is no UART node in this board's device tree, so serial_init() finds no
+# device and returns 0; device patch 0003 then installs the panel console as
+# PE_kputc. serial=0 keeps arm_init from switching the console to a serial
+# device that does not exist.
 kernel_args = [
   "-v",
   # debug=0x8 sets DB_KPRT and -enable_kprintf_spam clears disable_kprintf_output;
-  # without both, kprintf never reaches the framebuffer.
+  # without both, kprintf() never calls PE_kputc at all (pe_kprintf.c).
   "debug=0x8",
   "-enable_kprintf_spam",
   "serial=0",
-  "vc-text=1",
-  "fb-bgra=1",
   # Single core first; raise it once the console is confirmed.
   "cpus=1",
 ]

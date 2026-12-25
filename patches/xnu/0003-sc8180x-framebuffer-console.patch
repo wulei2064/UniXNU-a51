@@ -1,0 +1,239 @@
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index 3c440ec..54cb58f 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -55,21 +55,224 @@ PE_init_kprintf_config(void)
+ // Do this early, so other code can depend on whether kprintf is enabled.
+ STARTUP(TUNABLES, STARTUP_RANK_LAST, PE_init_kprintf_config);
+ 
++/*
++ * a51 / SC8180X: mirror the kernel log onto the panel.
++ *
++ * DarwinBoot copies the UEFI GOP mode into boot_args.Video, so pexpert already
++ * holds the framebuffer in PE_state.video: a physical base, v_display = 1,
++ * rowBytes, width, height and a 32 bpp depth. XNU's own video console never
++ * switches itself on in that configuration: initialize_screen() calls
++ * gc_enable() only from its kPEAcquireScreen case, and vcattach() skips that
++ * case when the booter already asked for graphics mode, so vcputc_options()
++ * stays a no-op and cons_ops[VC_CONS_OPS] prints nothing. This laptop has no
++ * serial console either, so draw the log here.
++ *
++ * The base DarwinBoot passes is physical with bit 0 clear, and bit 0 is the flag
++ * XNU reads to decide whether the buffer still has to be mapped; map it here.
++ *
++ * `a51-fb-console=0` on the kernel command line turns the mirror off.
++ */
++#define A51FB_SCALE   3
++#define A51FB_CELL_W  (6 * A51FB_SCALE)
++#define A51FB_CELL_H  (14 * A51FB_SCALE)
++#define A51FB_FG      0xFFFFFFFFu
++#define A51FB_BG      0xFF001018u
++
++/* The 5x12 cell font DarwinBoot draws with (Android Open Source Project, BSD). */
++static const uint64_t gA51Font[96] = {
++	0x0000000000000000, 0x0842108000020084, 0x0005294000000000,
++	0x15F528000000295F, 0x1C52F88000023E94, 0x088556400004D542,
++	0x04528800000B2725, 0x0002108000000000, 0x0421108800821042,
++	0x1084108200221108, 0x0957548000000000, 0x3E42000000000084,
++	0x0000000000223000, 0x3E00000000000000, 0x0000000000471000,
++	0x0884420000008442, 0x2318A88000022A31, 0x08429880000F9084,
++	0x1108C5C0000F8444, 0x1C4443E000074610, 0x14A62100000423E9,
++	0x26D087E000074610, 0x1E10C5C000074631, 0x088443E000010844,
++	0x1D18C5C000074631, 0x3D18C5C000074610, 0x08E2000000471000,
++	0x08E2000000223000, 0x0222220000082082, 0x01F00000000003E0,
++	0x2082082000008888, 0x1108C5C000020084, 0x2B98C5C0000F05B5,
++	0x2318A8800008C63F, 0x1D2949E00007CA52, 0x0210C5C000074421,
++	0x252949E00007CA52, 0x1E1087E0000F8421, 0x1E1087E000008421,
++	0x0210C5C000074639, 0x3F18C6200008C631, 0x084211C000071084,
++	0x1084238000032508, 0x0654C6200008C525, 0x02108420000F8421,
++	0x2B5DC6200008C631, 0x2B59CE200008C739, 0x2318C5C000074631,
++	0x1F18C5E000008421, 0x2318C5C001075631, 0x1F18C5E00008C525,
++	0x1C10C5C000074610, 0x084213E000021084, 0x2318C62000074631,
++	0x1518C6200002114A, 0x2B18C620000556B5, 0x08A546200008C54A,
++	0x08A5462000021084, 0x088443E0000F8442, 0x0421084E00E10842,
++	0x0821042000084108, 0x1084210E00E42108, 0x0008A88000000000,
++	0x0000000001F00000, 0x0000010400000000, 0x20E00000000B663E,
++	0x22F084200007C631, 0x22E0000000074421, 0x23E84200000F4631,
++	0x22E000000007443F, 0x1E21498000010842, 0x22E000001D187A31,
++	0x26D084200008C631, 0x0860100000071084, 0x10C020000C94A108,
++	0x0A9084200008A4A3, 0x084210C000071084, 0x2AB000000008D6B5,
++	0x26D000000008C631, 0x22E0000000074631, 0x22F000000210BE31,
++	0x23E0000021087A31, 0x26D0000000008421, 0x22E0000000074506,
++	0x04F1080000064842, 0x23100000000B6631, 0x2310000000022951,
++	0x23100000000556B5, 0x151000000008A884, 0x231000001D185B31,
++	0x11F00000000F8444, 0x0642109801821084, 0x0842108000021084,
++	0x3042108300321084, 0x0004D64000000000, 0x0000000000000000,
++};
++
++static volatile uint32_t *gA51Fb;
++static uint32_t gA51FbStride;
++static uint32_t gA51FbWidth;
++static uint32_t gA51FbHeight;
++static uint32_t gA51FbX;
++static uint32_t gA51FbY;
++static int      gA51FbState;      /* 0 untried, 1 running, -1 off */
++static int      gA51Serial;
++
++static void
++a51_fb_fill(uint32_t x, uint32_t y, uint32_t wide, uint32_t high, uint32_t color)
++{
++	uint32_t row, col;
++
++	for (row = 0; row < high && y + row < gA51FbHeight; row++) {
++		volatile uint32_t *line = gA51Fb + (uint64_t)(y + row) * gA51FbStride + x;
++
++		for (col = 0; col < wide && x + col < gA51FbWidth; col++) {
++			line[col] = color;
++		}
++	}
++}
++
++static void
++a51_fb_scroll(void)
++{
++	uint32_t rows = gA51FbHeight - A51FB_CELL_H;
++	uint32_t words = (rows * gA51FbStride) >> 1;
++	volatile uint64_t *dst = (volatile uint64_t *)gA51Fb;
++	volatile uint64_t *src = (volatile uint64_t *)(gA51Fb + (uint64_t)A51FB_CELL_H * gA51FbStride);
++	uint32_t index;
++
++	for (index = 0; index < words; index++) {
++		dst[index] = src[index];
++	}
++	a51_fb_fill(0, gA51FbHeight - A51FB_CELL_H, gA51FbWidth, A51FB_CELL_H, A51FB_BG);
++	gA51FbY = gA51FbHeight - A51FB_CELL_H;
++}
++
++static int
++a51_fb_init(void)
++{
++	uint64_t size;
++	int disable = 1;
++
++	if (gA51FbState != 0) {
++		return gA51FbState > 0;
++	}
++	gA51FbState = -1;
++	if (PE_parse_boot_argn("a51-fb-console", &disable, sizeof(disable)) && disable == 0) {
++		return 0;
++	}
++	if (PE_state.video.v_baseAddr == 0 || PE_state.video.v_rowBytes == 0 ||
++	    PE_state.video.v_width < A51FB_CELL_W ||
++	    PE_state.video.v_height < 2 * A51FB_CELL_H ||
++	    PE_state.video.v_depth != 32) {
++		return 0;
++	}
++	gA51FbWidth  = (uint32_t)PE_state.video.v_width;
++	gA51FbHeight = (uint32_t)PE_state.video.v_height;
++	gA51FbStride = (uint32_t)(PE_state.video.v_rowBytes >> 2);
++	size = (uint64_t)PE_state.video.v_rowBytes * gA51FbHeight;
++	size = (size + 0xFFFULL) & ~0xFFFULL;
++	/*
++	 * Write-combining: the panel is device memory, and per-pixel coalescing is
++	 * what keeps a line of text cheap instead of thousands of posted writes.
++	 */
++	gA51Fb = (volatile uint32_t *)ml_io_map_wcomb((vm_offset_t)PE_state.video.v_baseAddr,
++	    (vm_size_t)size);
++	if (gA51Fb == NULL) {
++		return 0;
++	}
++	a51_fb_fill(0, 0, gA51FbWidth, gA51FbHeight, A51FB_BG);
++	gA51FbX = 0;
++	gA51FbY = 0;
++	gA51FbState = 1;
++	return 1;
++}
++
++static void
++a51_fb_newline(void)
++{
++	gA51FbX = 0;
++	gA51FbY += A51FB_CELL_H;
++	if (gA51FbY + A51FB_CELL_H > gA51FbHeight) {
++		a51_fb_scroll();
++	}
++}
++
++static void
++a51_fb_putc(char c)
++{
++	uint64_t glyph, bits;
++	uint32_t gy, gx, dy, dx, px, py;
++
++	if (!a51_fb_init()) {
++		return;
++	}
++	if (c == '\r') {
++		gA51FbX = 0;
++		return;
++	}
++	if (c == '\n') {
++		a51_fb_newline();
++		return;
++	}
++	if (c == '\t') {
++		for (gx = 0; gx < 4; gx++) {
++			a51_fb_putc(' ');
++		}
++		return;
++	}
++	if ((unsigned char)c < 32 || (unsigned char)c > 126) {
++		return;
++	}
++	if (gA51FbX + A51FB_CELL_W > gA51FbWidth) {
++		a51_fb_newline();
++	}
++	glyph = gA51Font[(unsigned char)c - 32];
++	for (gy = 0; gy < 12; gy++) {
++		bits = (gy < 6) ? ((glyph >> 32) >> (gy * 5)) : ((glyph & 0xFFFFFFFFULL) >> ((gy - 6) * 5));
++		for (gx = 0; gx < 5; gx++) {
++			if (((bits >> gx) & 1u) == 0) {
++				continue;
++			}
++			for (dy = 0; dy < A51FB_SCALE; dy++) {
++				for (dx = 0; dx < A51FB_SCALE; dx++) {
++					px = gA51FbX + gx * A51FB_SCALE + dx;
++					py = gA51FbY + A51FB_SCALE + gy * A51FB_SCALE + dy;
++					if (px < gA51FbWidth && py < gA51FbHeight) {
++						gA51Fb[(uint64_t)py * gA51FbStride + px] = A51FB_FG;
++					}
++				}
++			}
++		}
++	}
++	gA51FbX += A51FB_CELL_W;
++}
++
++static void
++a51_console_putc(char c)
++{
++	a51_fb_putc(c);
++	if (gA51Serial) {
++		serial_putc_crlf(c);
++	}
++}
++
+ __startup_func
+ static void
+ PE_init_kprintf(void)
+ {
+ 	if (boot_progress_active()) { PE_kputc = boot_progress_putc; return; }
+-	if (serial_init()) {
+-		PE_kputc = serial_putc_crlf;
+-	} else {
+-		/**
+-		 * If serial failed to initialize then fall back to using the console,
+-		 * and assume the console is using the video console (because clearly
+-		 * serial doesn't work).
+-		 */
+-		PE_kputc = console_write_unbuffered;
+-	}
++	/*
++	 * a51 / SC8180X: the panel is the only console this machine has, so every
++	 * character goes to it, and to a serial device as well when one exists.
++	 */
++	gA51Serial = (serial_init() != 0);
++	PE_kputc = a51_console_putc;
+ }
+ STARTUP(KPRINTF, STARTUP_RANK_FIRST, PE_init_kprintf);
+ 

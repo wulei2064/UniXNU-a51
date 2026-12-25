@@ -1,0 +1,61 @@
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index e9daeed..582c3bc 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1239,6 +1239,56 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+ void
+ panic_spin_forever(void)
+ {
++#if defined(__arm64__)
++	/*
++	 * a51 / SC8180X: XNU normally comes back from a panic through
++	 * AppleARMWatchdogTimer or PEHaltRestart -> IOPMrootDomain, and both need
++	 * a PMGR this port does not have. Without them a panic spins forever and
++	 * the machine has to be reset by holding the power button. The stock
++	 * Qualcomm boot chain (XBL -> QHEE) implements PSCI 0.2, so a direct SMC
++	 * SYSTEM_RESET brings the machine back without a PMGR.
++	 *
++	 * The panel is the only console, so the panic log has to stay readable:
++	 * wait before resetting. `panic-psci-delay=<seconds>` sets the wait
++	 * (default 10, 0 resets at once) and `panic-psci-reset=0` keeps the
++	 * original spin.
++	 */
++	{
++		static boolean_t checked = FALSE;
++		static boolean_t do_reset = TRUE;
++		static uint64_t  delay_ns = 10ULL * 1000000000ULL;
++
++		if (!checked) {
++			int disable = 0;
++			int seconds = 0;
++
++			if (PE_parse_boot_argn("panic-psci-reset", &disable, sizeof(disable)) && disable == 0) {
++				do_reset = FALSE;
++			}
++			if (PE_parse_boot_argn("panic-psci-delay", &seconds, sizeof(seconds)) && seconds >= 0) {
++				delay_ns = (uint64_t)seconds * 1000000000ULL;
++			}
++			checked = TRUE;
++		}
++		if (do_reset) {
++			if (delay_ns != 0) {
++				uint64_t start = mach_absolute_time();
++				uint64_t elapsed = 0;
++
++				do {
++					uint64_t now = mach_absolute_time();
++
++					absolutetime_to_nanoseconds(now - start, &elapsed);
++				} while (elapsed < delay_ns);
++			}
++			register uint64_t fn __asm__("x0") = 0x84000009ULL; /* PSCI SYSTEM_RESET */
++
++			__asm__ volatile("smc #0" : : "r"(fn) : "memory");
++			fn = 0x84000008ULL; /* PSCI SYSTEM_OFF fallback */
++			__asm__ volatile("smc #0" : : "r"(fn) : "memory");
++		}
++	}
++#endif
+ 	for (;;) {
+ #if defined(__arm__) || defined(__arm64__)
+ 		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
