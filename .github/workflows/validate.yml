@@ -7,9 +7,9 @@ name: validate
 # The kernel, package and ESP steps need macOS runners plus IPSW inputs and are
 # added once this gate is green.
 #
-# Job logs need repository admin rights to download, so every unixnu step writes its
-# output to $RUNNER_TEMP and, on failure, republishes the tail as workflow
-# annotations. Those are readable through the public check-runs API.
+# Job logs need repository admin rights to download, so every unixnu step runs
+# through scripts/unixnu-run, which republishes the tail of a failing command as
+# a workflow annotation. Those are readable through the public check-runs API.
 
 on:
   push:
@@ -89,19 +89,19 @@ jobs:
 
       - name: defconfig
         working-directory: UniXNU
-        run: ./unixnu-run defconfig a51_defconfig -D ../UniXNU-a51
+        run: bash ../UniXNU-a51/scripts/unixnu-run defconfig a51_defconfig -D ../UniXNU-a51
 
       - name: status
         working-directory: UniXNU
-        run: ./unixnu-run status --json
+        run: bash ../UniXNU-a51/scripts/unixnu-run status --json
 
       - name: fetch
         working-directory: UniXNU
-        run: ./unixnu-run fetch
+        run: bash ../UniXNU-a51/scripts/unixnu-run fetch
 
       - name: tree
         working-directory: UniXNU
-        run: ./unixnu-run tree
+        run: bash ../UniXNU-a51/scripts/unixnu-run tree
 
       - name: Upload logs
         if: always()

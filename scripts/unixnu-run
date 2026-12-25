@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run one unixnu command, keep its output, and republish the tail as a workflow
+# annotation when it fails.
+#
+# Job logs need repository admin rights to download, so a failing step would
+# otherwise be invisible from outside. Annotations are readable through the
+# public check-runs API.
+#
+# Usage, from the UniXNU checkout: bash ../UniXNU-a51/scripts/unixnu-run <args...>
+
+set -uo pipefail
+
+log="${RUNNER_TEMP:-/tmp}/unixnu-${1:-run}.log"
+
+"$PWD/unixnu" "$@" >"$log" 2>&1
+status=$?
+
+cat "$log"
+
+if [ "$status" -ne 0 ]; then
+  {
+    printf 'unixnu %s exited with %s. Tail: ' "$*" "$status"
+    tail -n 25 "$log" | tr '\n' ' '
+  } | cut -c1-900 | sed 's/^/::error::/'
+fi
+
+exit "$status"
