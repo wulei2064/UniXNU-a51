@@ -1,0 +1,91 @@
+schema_version = 2
+
+[board]
+name = "a51"
+soc = "SC8180X"
+soc_source = "sc8180x"
+os_profile = "macos-27.3-26C5035r"
+description = "Xiaomi Book 12.4 (a51 / SC8180X): Stage 1 macOS 27.3 bring-up via stock ARM64 UEFI"
+kit = "a51"
+example = false
+
+[components]
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "GopFramebuffer",
+  "SoftwareAES",
+  "XnuPrelink",
+  "DarwinBoot",
+]
+
+[kernel]
+defconfig = "a51_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sc8180x.config", "os:configs/macos.config"]
+patch_series = ["arch:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+
+[device_tree]
+source = "device:dts/a51.dts"
+include_dirs = ["soc:dts", "device:dts"]
+
+[adt.chosen.u32]
+# SC8180X has no Apple CTRR. XNU requires the explicit 32-bit capability at TUNABLES.
+kernel-ctrr-to-be-enabled = 0
+
+[adt.defaults.u32]
+# No core sleep registration at Stage 1.
+sleep-disabled = 1
+# No Apple PMGR, SEP or DCP: report a virtual platform so AMFI does not wait for
+# ApplePMGRNub and WindowServer takes the IOMFBDisplay path.
+vmm-present = 1
+# TODO(T6): recompute from the owned memory window (6 GiB window / 64 KiB + 1024 in the Yoga reference).
+"kern.maxvnodes" = 65536
+
+[payload]
+volume = "A51"
+size_mib = 200
+loader = "payload"
+title = "UniXNU macOS 27.3 (Xiaomi Book 12.4)"
+kernel_args = [
+  "-v",
+  "serial=0",
+  "vc-text=1",
+  "timebase-hz=19200000",
+  "timebase-user=1",
+  "cs-lazy=1",
+  "debug=0x14e",
+  "smp=1",
+  "armcpu-self-ipi=1",
+  "window-auto=0",
+  "use_contiguous_hint=0",
+  "offline-mobile-graphics-load=1",
+  "offline-iogpu-load=1",
+  "ethernet=1",
+  "fb-bgra=1",
+]
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "a51_macos_defconfig"
+
+[payload.adt]
+chip_id = "6050"
+unique_chip_id = "required"
+packed_data_ramdisk = true
+# TODO(T6): owned window from the measured UEFI memory map.
+owned_memory_size = "0x100000000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+loader_inputs = true
+
+[payload.runtime]
+target = "macos27"
+build = "26C5035r"
+# TODO: the Yoga device repository ships this script; we still need our own copy.
+data_seed_tool = "scripts/make-macos-data-seed.py"
+data_gib = 64
+skip_setup = false
+boot_shims = false
+gpu_addon = false

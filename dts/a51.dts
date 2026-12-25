@@ -1,0 +1,44 @@
+/dts-v1/;
+/include/ "sc8180x.dtsi"
+
+/ {
+    model = "Xiaomi Book 12.4 (SC8180X)";
+    compatible = "xiaomi,book-12.4", "qcom,sc8180x";
+
+    /*
+     * TODO(T6): one contiguous DRAM range taken from the measured UEFI memory map.
+     * Linux leaves the size to the bootloader; XNU needs an explicit range, and the
+     * Windows memory map carves out firmware regions inside the low bank:
+     *
+     *   0x85500000 +0x200000  RMTFS
+     *   0x8b700000 +0x500000  CAMERA
+     *   0x8bc00000 +0x180000  WLAN
+     *   0x8d800000 +0x3000000 MPSS
+     *   0x90800000 +0x1c00000 ADSP
+     *   0x92400000 +0x800000  CDSP
+     *   0x92c00000 +0x1400000 SPSS/SLPI
+     *   0x94000000 +0x5000    GPU ZAP
+     *   0x9a500000 +0x600000  QSM
+     *
+     * The owned-memory window in board.toml must stay clear of these ranges.
+     */
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0x0 0x80000000 0x0 0x0>;
+    };
+};
+
+/*
+ * Cluster tagging for the Edge scheduler.
+ * mainline sc8180x.dtsi reports capacity-dmips-mhz 602 on cpu0-3 and 1024 on
+ * cpu4-7, so cpu4-7 are treated as the performance cluster.
+ * TODO(T6): confirm against MIDR / cpufreq on the running device.
+ */
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "E"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };

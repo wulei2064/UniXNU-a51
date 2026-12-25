@@ -1,0 +1,105 @@
+schema_version = 1
+
+[device]
+name = "a51"
+soc = "SC8180X"
+os_profile = "macos-27.3-26C5035r"
+summary = "Xiaomi Book 12.4 (a51 / TIMI TM2133, SC8180X): Stage 1 macOS 27.3 bring-up via stock ARM64 UEFI. Draft record; no build has run yet."
+
+[[area]]
+id = "configuration"
+status = "planned"
+components = ["ArmDTPlatform", "ArmCpu", "GopFramebuffer", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+paths = ["board.toml", "feeds.toml", "configs/**", "dts/**", ".gitignore"]
+inputs = ["Stock ARM64 UEFI with GOP framebuffer; no Mu-Silicium firmware port.", "macOS 27.3 profile (arm64e, XNU 12377.121.6, IPSW 26C5035r).", "SoC repository UniXNU-sc8180x-common for shared topology."]
+configuration = ["board.toml mirrors the Yoga Slim 7x Stage 1 shape: no [arch] page_size override, macOS profile, GopFramebuffer console through vc-text=1.", "Device tree is split: shared topology in the SoC DTSI, board model, memory and cluster tags here."]
+procedure = ["Run ./unixnu defconfig a51_macos_defconfig -D ../UniXNU-a51 and ./unixnu status --json in CI."]
+findings = ["UniXNU ships no SC8180X SoC repository and no NVMe component; both are new work.", "The reference machine for this board already runs an alternative OS from an external USB ESP with Secure Boot disabled, so unsigned EFI boot is expected to work."]
+completion = ["defconfig and status resolve the device, SoC source and OS profile without unresolved pins."]
+limits = ["No build has been run; every value is a draft."]
+next_action = ["Push both repositories, then run the first CI validation of defconfig and status."]
+evidence = []
+
+[[area]]
+id = "boot"
+status = "planned"
+components = ["DarwinBoot"]
+paths = ["scripts/**", "tools/**", ".github/**"]
+inputs = ["External USB ESP carrying UniXNU.efi, DarwinBoot, kernel.macho and the ADT sidecar.", "Stock UEFI boot menu entry for the external disk."]
+configuration = ["Stage 1 boots from an external USB disk only; the internal NVMe, Windows ESP and UEFI boot entries stay untouched."]
+procedure = ["Build the ESP image in CI, write it to a USB disk, select it in the firmware boot menu."]
+findings = ["The Yoga Slim 7x port proves the stock-UEFI path needs no custom firmware volume.", "We still lack the packaging scripts the Yoga repository uses (ESP packer, data seed, CI workflow)."]
+completion = ["The firmware loads UniXNU.efi from the external ESP and DarwinBoot reports a validated kernel handoff."]
+limits = ["No packaging script exists yet in this repository."]
+next_action = ["Port the Yoga ESP packaging and CI workflow, adapting names and the ADT inputs."]
+evidence = []
+
+[[area]]
+id = "cpu"
+status = "planned"
+components = ["ArmCpu", "ArmDTPlatform"]
+paths = ["dts/**"]
+inputs = ["8 cores at MPIDR 0x0..0x700, PSCI smc, GICv3 at 0x17a00000 with redistributors at 0x17a60000 and stride 0x20000, 19.2 MHz generic timer."]
+configuration = ["CPU nodes live in the SoC DTSI; the board DTS adds unixnu,cluster-type tags (cpu0-3 E, cpu4-7 P)."]
+procedure = ["Enable one core first, then all eight, and compare the boot log."]
+findings = ["The cluster split is inferred from capacity-dmips-mhz in the Linux DTSI and must be confirmed on the device."]
+completion = ["Every enabled CPU reaches its entry checkpoint and receives timer interrupts and IPIs."]
+limits = ["Timer rate is a Qualcomm convention here, not a measured value."]
+next_action = ["Confirm the timer rate and cluster split from the Linux inventory on the device."]
+evidence = []
+
+[[area]]
+id = "memory"
+status = "planned"
+components = []
+paths = ["dts/**", "board.toml"]
+inputs = ["DRAM banks and the UEFI memory map from the device.", "Firmware carve-outs inside the low bank listed in dts/a51.dts."]
+configuration = ["One contiguous memory node in the board DTS; owned_memory_size in board.toml keeps clear of the carve-outs."]
+procedure = ["Read the UEFI memory map on the device, then set the memory node and the owned window together."]
+findings = ["Linux leaves the DRAM size to the bootloader, so the Linux DTS cannot supply the range XNU needs."]
+completion = ["The handoff range and the owned window agree with the firmware map and no allocation overlaps a carve-out."]
+limits = ["The memory node currently has a zero size placeholder."]
+next_action = ["Fill the memory node and owned_memory_size from the device inventory."]
+evidence = []
+
+[[area]]
+id = "storage"
+status = "planned"
+components = []
+paths = ["package/**", "scripts/**"]
+inputs = ["Internal NVMe on PCIe2 x4; external USB disk for the first root."]
+configuration = ["Stage 2 uses an external USB root, following the Yoga port; the internal NVMe needs a new driver."]
+procedure = ["Bring up the external USB root first, then write a PCIe NVMe driver."]
+findings = ["UniXNU ships ShengUfs for UFS only; there is no NVMe or USB mass-storage component."]
+completion = ["The root volume mounts and the Data volume persists across reboots."]
+limits = ["No storage driver work has started."]
+next_action = ["Decide between porting the Yoga USB storage package and writing NVMe support first."]
+evidence = []
+
+[[area]]
+id = "display"
+status = "planned"
+components = ["GopFramebuffer"]
+paths = ["dts/**", "board.toml"]
+inputs = ["Stock UEFI GOP framebuffer, 2560x1600 panel."]
+configuration = ["GopFramebuffer with vc-text=1 for console output; no DPU or panel node at Stage 1."]
+procedure = ["Confirm the framebuffer is published and the console text appears."]
+findings = ["The Yoga port reaches its console through the same path, so no panel bring-up is expected for Stage 1."]
+completion = ["Kernel console text is visible on the panel."]
+limits = ["No hardware acceleration; the Adreno 680 has no UniXNU component."]
+next_action = ["Validate on device after the first ESP image exists."]
+evidence = []
+
+[[area]]
+id = "gpu"
+status = "planned"
+components = []
+paths = []
+inputs = ["Adreno 680 (A6xx), chip revision to be measured."]
+configuration = ["Not configured at any early stage."]
+procedure = ["Evaluate after the system is usable with software rendering."]
+findings = ["UniXNU GPU components target Adreno 7xx and X1; the SM8150 port with an A6xx GPU still has no Metal acceleration."]
+completion = ["Not defined; this area is a known risk, not a commitment."]
+limits = ["Hardware acceleration may never be reached on this board."]
+next_action = ["Keep the main line independent of GPU work."]
+evidence = []

@@ -1,0 +1,13 @@
+# Firmware files required from the device (Windows driver or recovery package).
+# These are private inputs: keep them out of the repository.
+qcom/qcdxkmsuc8180.mbn
+qcom/qcadsp8180.mbn
+qcom/qccdsp8180.mbn
+qcom/qcslpi8180.mbn
+qcom/qcmpss8180_nm.mbn
+qcom/qcwdsp8180.mbn
+qcom/WLANMDSP.MBN
+qcom/ipa_fws.elf
+qcom/a680_sqe.fw
+qcom/a680_gmu.bin
+sensors-a51/

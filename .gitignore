@@ -1,0 +1,8 @@
+.cache/
+artifacts/
+out/
+build/
+*.dtb
+*.img
+local.toml
+unixnu.local.toml
