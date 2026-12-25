@@ -41,6 +41,7 @@ Status: **draft. Nothing here has been built or booted yet.**
 | scripts/build-esp.sh | Unpacks the payload volume into a bootable ESP tree |
 | proprietary-files.txt | Firmware files required from the device |
 | .github/workflows/validate.yml | CI: dtc compile, defconfig, status, fetch, tree |
+| .github/workflows/package.yml | Manual macOS-runner build of the kernel, UniXNU.efi, payload, DarwinBoot and the ESP tree |
 
 ## Verified so far
 
@@ -48,6 +49,9 @@ Status: **draft. Nothing here has been built or booted yet.**
   Secure Boot is off (GRUB menu reached from an external FAT32 disk).
 - The UEFI GOP framebuffer renders correctly on the 2560x1600 panel.
 - CI compiles `dts/a51.dts` with dtc and resolves defconfig, status, fetch and tree.
+- The three board patches apply cleanly, in order, to `apple-oss-distributions/xnu` tag
+  `xnu-10063.141.1` (commit `d8b80295118ef25ac3a784134bcf95cd8e88109f`), which is
+  exactly the revision the profile pins. `status --json` resolves the series in CI.
 
 ## Board XNU patches
 
@@ -62,7 +66,7 @@ Status: **draft. Nothing here has been built or booted yet.**
 1. The memory node and `owned_memory_size` need the measured UEFI memory map.
 2. The device tree has never been turned into an ADT; dtc compiles it, nothing else has run.
 3. No board package exists yet: no USB root storage and no NVMe driver.
-4. No macOS-runner build workflow: kernel, package, payload, DarwinBoot and the ESP tree have never been produced.
+4. `.github/workflows/package.yml` exists but has never run: kernel, package, payload, DarwinBoot and the ESP tree have never been produced. It needs the repository secret `UNIXNU_UNIQUE_CHIP_ID` (8 hex digits) and a `macos-26` runner.
 5. Patch 0001 has not been confirmed on hardware; if the firmware does allow EL1 access to the physical timer, the board needs `a51-phys-timer=1` or a default change.
 
 ## Safety

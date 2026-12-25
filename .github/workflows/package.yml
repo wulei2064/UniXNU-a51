@@ -1,0 +1,152 @@
+name: package
+
+# Build the a51 boot ESP on a macOS runner: kernel, UniXNU.efi, payload volume,
+# DarwinBoot.efi and the assembled ESP tree.
+#
+# This board boots from an external USB stick with the stock ARM64 UEFI, so
+# there is no firmware volume and no boot image: scripts/package.sh (the
+# framework template, which drives "unixnu release" and packs a boot image from
+# a firmware volume) cannot complete here. The steps below run the individual
+# unixnu build steps instead and finish with the two board scripts.
+#
+# The platform seed comes from the repository secret UNIXNU_UNIQUE_CHIP_ID and
+# is baked into the images, so the artifacts belong to one device alone:
+# download them, then delete the run.
+#
+# Job logs need repository admin rights to download, so every unixnu step runs
+# through scripts/unixnu-run, which republishes the tail of a failing command as
+# a workflow annotation. Those are readable through the public check-runs API.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "EDK II build target"
+        type: choice
+        options: [DEBUG, RELEASE]
+        default: DEBUG
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned UniXNU framework revision, the same one validate.yml uses.
+  UNIXNU_REF: ccd2dc1b4e25d518e007812f39ce375164c8cebe
+  # out/<device>/<os_profile>/<config>, with the _defconfig suffix removed.
+  WORK: UniXNU/out/a51/ipados-17.7.11-21H461/a51
+
+jobs:
+  package:
+    name: Build the a51 ESP
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ env.UNIXNU_REF }}
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: tools
+        run: |
+          set -euo pipefail
+          brew install dtc llvm lld cmake ninja mtools
+          # Only needed to decrypt AEA members. The ipados-17.7.11-21H461 profile
+          # fetches KernelCache, DeviceTree and the two trust caches, none of
+          # which is AEA, so a missing tap must not fail the run.
+          brew install blacktop/tap/ipsw ||
+            echo 'warning: the ipsw tap is unavailable; AEA-encrypted members cannot be decrypted'
+          # Fail fast, naming the tool, before an hour of build.
+          ok=1
+          for t in clang xcodebuild make git ninja cmake dtc fdtget fdtput aea compression_tool \
+                   mformat mcopy; do
+            command -v "$t" >/dev/null || { echo "missing tool: $t"; ok=0; }
+          done
+          for t in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            [ -f "/opt/homebrew/opt/llvm/bin/$t" ] || [ -f "/opt/homebrew/opt/lld/bin/$t" ] ||
+              { echo "missing tool: $t"; ok=0; }
+          done
+          [ "$ok" = 1 ]
+
+      - name: platform seed
+        env:
+          seed: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          if ! [[ "$seed" =~ ^[0-9a-fA-F]{8}$ ]]; then
+            echo 'Set the repository secret UNIXNU_UNIQUE_CHIP_ID: the platform seed of the device, 8 hex digits.' >&2
+            exit 1
+          fi
+
+      - name: defconfig
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run defconfig a51_defconfig -D ../device
+
+      - name: fetch
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run fetch
+
+      - name: ipsw
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run ipsw fetch
+
+      - name: tree
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run tree
+
+      - name: status
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run status --json
+
+      - name: kernel
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run build kernel
+
+      - name: package
+        working-directory: UniXNU
+        run: bash ../device/scripts/unixnu-run build package
+
+      - name: payload
+        working-directory: UniXNU
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: bash ../device/scripts/unixnu-run build payload
+
+      - name: darwinboot
+        run: device/scripts/build-darwinboot.sh --work "$WORK" --target "${{ inputs.target }}"
+
+      - name: esp
+        run: device/scripts/build-esp.sh --work "$WORK" --out esp
+
+      - name: Upload the ESP
+        uses: actions/upload-artifact@v4
+        with:
+          name: a51-esp-${{ inputs.target }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            esp/**
+            UniXNU/out/a51/*/*/kernel/kernel.macho
+            UniXNU/out/a51/*/*/payload/payload.json
+            UniXNU/out/a51/*/*/package.manifest.json
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-logs
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            UniXNU/out/**/logs/
+            ${{ runner.temp }}/unixnu-*.log
