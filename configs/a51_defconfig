@@ -1,0 +1,17 @@
+# Kernel configuration: CONFIG_XNU_<NAME> becomes XNU_<NAME> for the kernel build script.
+# y and n are 1 and 0, a quoted string or a number is passed through, {tree} is the build tree.
+#
+# Generic arm64 switches, following the proven arm64 device repositories
+# (for example UniXNU-zte-a31pro, which is also a non-PAC Qualcomm board).
+CONFIG_XNU_SOURCE_CORECRYPTO14=y
+CONFIG_XNU_SOURCE_PTHREAD=y
+CONFIG_XNU_ARM_DT_PLATFORM=y
+CONFIG_XNU_ARMCPU=y
+CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
+# Read the panic region from the device tree instead of XNU's BCM2837 default
+# physical address, which does not exist on this board.
+CONFIG_XNU_DT_PANIC_REGION=y
+# Console through the UEFI GOP framebuffer.
+CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y
+# Adreno 680 (A6xx) has no UniXNU component.
+# CONFIG_XNU_NATIVE_ADRENO is not set

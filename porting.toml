@@ -3,18 +3,18 @@ schema_version = 1
 [device]
 name = "a51"
 soc = "SC8180X"
-os_profile = "macos-27.3-26C5035r"
-summary = "Xiaomi Book 12.4 (a51 / TIMI TM2133, SC8180X): Stage 1 macOS 27.3 bring-up via stock ARM64 UEFI. Draft record; no build has run yet."
+os_profile = "ipados-17.7.11-21H461"
+summary = "Xiaomi Book 12.4 (a51 / TIMI TM2133, SC8180X): iPadOS 17.7.11 arm64 bring-up via stock ARM64 UEFI. Retargeted from macOS 27.3 on 2026-12-26. Draft record; no build has run yet."
 
 [[area]]
 id = "configuration"
 status = "planned"
 components = ["ArmDTPlatform", "ArmCpu", "GopFramebuffer", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
 paths = ["board.toml", "feeds.toml", "configs/**", "dts/**", ".gitignore"]
-inputs = ["Stock ARM64 UEFI with GOP framebuffer; no Mu-Silicium firmware port.", "macOS 27.3 profile (arm64e, XNU 12377.121.6, IPSW 26C5035r).", "SoC repository UniXNU-sc8180x-common for shared topology."]
+inputs = ["Stock ARM64 UEFI with GOP framebuffer; no Mu-Silicium firmware port.", "iPadOS 17.7.11 profile (arm64, XNU 10063.141.1, IPSW 21H461, iPad7,1 personality).", "SoC repository UniXNU-sc8180x-common for shared topology."]
 configuration = ["board.toml mirrors the Yoga Slim 7x Stage 1 shape: no [arch] page_size override, macOS profile, GopFramebuffer console through vc-text=1.", "Device tree is split: shared topology in the SoC DTSI, board model, memory and cluster tags here."]
-procedure = ["Run ./unixnu defconfig a51_macos_defconfig -D ../UniXNU-a51 and ./unixnu status --json in CI."]
-findings = ["UniXNU ships no SC8180X SoC repository and no NVMe component; both are new work.", "The reference machine for this board already runs an alternative OS from an external USB ESP with Secure Boot disabled, so unsigned EFI boot is expected to work."]
+procedure = ["Run ./unixnu defconfig a51_defconfig -D ../UniXNU-a51 and ./unixnu status --json in CI."]
+findings = ["UniXNU ships no SC8180X SoC repository and no NVMe component; both are new work.", "The reference machine for this board already runs an alternative OS from an external USB ESP with Secure Boot disabled, so unsigned EFI boot is expected to work.", "Retargeted from macOS 27.3 to iPadOS 17.7.11 on 2026-12-26: SC8180X is ARMv8.2-A (Kryo 495, 4x Cortex-A76 + 4x Cortex-A55) with no FEAT_PAuth, and UniXNU requires native PAC hardware for the arm64e-only macOS 27.3 target. The arm64 profile is what other non-PAC Qualcomm boards use."]
 completion = ["defconfig and status resolve the device, SoC source and OS profile without unresolved pins."]
 limits = ["No build has been run; every value is a draft."]
 next_action = ["Push both repositories, then run the first CI validation of defconfig and status."]
