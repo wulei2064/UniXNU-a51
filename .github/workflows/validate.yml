@@ -1,0 +1,109 @@
+name: validate
+
+# First CI gate for the a51 port. It answers two questions without touching a device:
+#   1. does the board device tree still compile with dtc
+#   2. does the UniXNU framework accept our board.toml, feeds.toml and defconfig,
+#      and can it fetch the components and assemble the build tree
+# The kernel, package and ESP steps need macOS runners plus IPSW inputs and are
+# added once this gate is green.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned UniXNU framework revision.
+  UNIXNU_REF: ccd2dc1b4e25d518e007812f39ce375164c8cebe
+
+jobs:
+  device-tree:
+    name: Compile the device tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: UniXNU-a51
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: wulei2064/UniXNU-sc8180x-common
+          path: UniXNU-sc8180x-common
+          persist-credentials: false
+
+      - name: Install dtc
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler
+          dtc --version
+
+      - name: Compile dts/a51.dts against the SoC DTSI
+        run: |
+          set -euo pipefail
+          dtc -I dts -O dtb -o "$RUNNER_TEMP/a51.dtb" \
+            -i UniXNU-a51/dts \
+            -i UniXNU-sc8180x-common/dts \
+            UniXNU-a51/dts/a51.dts
+          ls -lh "$RUNNER_TEMP/a51.dtb"
+
+      - name: Report the memory node placeholder
+        run: |
+          set -euo pipefail
+          if grep -q 'TODO(T6)' UniXNU-a51/dts/a51.dts; then
+            echo '::warning::dts/a51.dts still carries TODO(T6) placeholders; the memory range is not measured yet.'
+          fi
+
+  resolve:
+    name: Resolve defconfig, fetch components and assemble the tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: UniXNU-a51
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ env.UNIXNU_REF }}
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Host tools
+        run: |
+          set -euo pipefail
+          python3 --version
+          git --version
+
+      - name: defconfig
+        working-directory: UniXNU
+        run: ./unixnu defconfig a51_macos_defconfig -D ../UniXNU-a51
+
+      - name: status
+        working-directory: UniXNU
+        run: ./unixnu status --json
+
+      - name: fetch
+        working-directory: UniXNU
+        run: ./unixnu fetch
+
+      - name: tree
+        working-directory: UniXNU
+        run: ./unixnu tree
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolve-logs
+          path: UniXNU/out/**/logs/
+          if-no-files-found: ignore
+          retention-days: 7
